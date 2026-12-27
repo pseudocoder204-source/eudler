@@ -1,5 +1,6 @@
 // Builds the extension's brain (extension/brain/ + the shared code in app/) into extension/dist/.
-//   node tools/build-brain.js [--dev] [--sizes] [--out=folder]
+//   node tools/build-brain.js [--dev] [--claude-code] [--sizes] [--out=folder]
+// --claude-code: asks Claude Code on this computer instead of the API (tools/my-build.js).
 // --dev: logs to the console and allows a test server in place of the Claude API.
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +17,7 @@ const none = Object.fromEntries(['fs', 'os', 'path', 'child_process', 'electron'
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'ort'), { recursive: true });
-const common = { bundle: true, format: 'esm', platform: 'browser', target: 'chrome120', nodePaths: [nm], define: { __DEV__: String(dev) }, legalComments: 'linked', logLevel: 'warning' };
+const common = { bundle: true, format: 'esm', platform: 'browser', target: 'chrome120', nodePaths: [nm], define: { __DEV__: String(dev), __CLAUDE_CODE__: String(process.argv.includes('--claude-code')) }, legalComments: 'linked', logLevel: 'warning' };
 Promise.all([
   esbuild.build({ ...common, metafile: true, entryPoints: [path.join(src, 'main.js')], outfile: path.join(out, 'brain.js'), alias: { ...none, crypto: shim('crypto.js'), events: shim('events.js'), 'node:sqlite': shim('sqlite.js') } }),
   esbuild.build({ ...common, entryPoints: [path.join(src, 'models.js')], outfile: path.join(out, 'models.js'), alias: { 'onnxruntime-web': path.join(nm, 'onnxruntime-web/dist/ort.wasm.min.mjs') } }),

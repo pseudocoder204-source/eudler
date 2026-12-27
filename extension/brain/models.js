@@ -12,6 +12,9 @@ const THREADS = Math.min(8, Math.max(1, Math.ceil((navigator.hardwareConcurrency
 (ort.default ?? ort).env.wasm.wasmPaths = new URL('ort/', self.location.href).href;
 (ort.default ?? ort).env.wasm.numThreads = THREADS;
 console.log = console.debug; // the library's chatter
+// It also reports its warnings as errors ("Unknown CPU vendor"); real errors still go through
+const realError = console.error;
+console.error = (...a) => (/\[W:onnxruntime/.test(String(a[0])) ? console.debug(...a) : realError(...a));
 
 let model = null;
 const load = {

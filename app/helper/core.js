@@ -96,6 +96,7 @@ function startBrain(platform) {
   // Chrome's files from the helper, chrome.history in the extension); resolves how many were new.
   const IMPORT_EVERY_MS = 5 * 60_000;
   let importing = null;
+  let firstImport = null;
   function importHistory() {
     importing ??= (async () => {
       const t0 = Date.now();
@@ -117,7 +118,9 @@ function startBrain(platform) {
   }
   bridge.onEvent((m) => {
     if (m.event !== 'hello' || importHistory.timer) return;
-    setTimeout(importHistory, 20_000);
+    // The first time there is nothing to look in yet: read at once, and a request waits for it (find)
+    if (memory.db.prepare('SELECT 1 FROM visits LIMIT 1').get()) setTimeout(importHistory, 20_000);
+    else firstImport = importHistory();
     importHistory.timer = setInterval(importHistory, IMPORT_EVERY_MS);
   });
 
@@ -357,6 +360,12 @@ function startBrain(platform) {
     finding?.abort();
     const ctl = new AbortController();
     finding = ctl;
+    if (firstImport) {
+      ui(tabId, { caption: 'Reading your history for the first time…' });
+      await firstImport;
+      if (firstImport) finder.index.build(); // (its meanings follow, from importHistory)
+      firstImport = null;
+    }
     // What it's doing is shown only once it takes longer than 2s (until then, just "Thinking…")
     const captions = captionsAfter(CAPTION_MS, (caption) => !ctl.signal.aborted && ui(tabId, { caption }));
     try {

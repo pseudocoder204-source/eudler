@@ -117,6 +117,8 @@ async function generate(prompt, { schema, images, maxTokens, signal, model = MOD
 // Set by whoever runs the brain where there is no environment to read (the extension):
 //   client        options for the Claude client (apiKey, dangerouslyAllowBrowser)
 //   embed         (texts) -> vectors, instead of Ollama
+//   generate      (system, user, options) -> the answer, instead of the API (cliGenerate elsewhere)
+//   warm          (system, schema, model): get ready for a kind of call, with generate
 //   gate          ({ label, kind, model }) called before each call; throws to stop it (spending cap)
 let runtime = {};
 function configure(options) {
@@ -228,16 +230,19 @@ function takeCli(args) {
   return proc;
 }
 
-function cliGenerate(system, user, { schema, maxTokens, signal, model }) {
+function cliArgs(system, schema, model) {
   fs.mkdirSync(CLI_DIR, { recursive: true });
-  const args = [
+  return [
     '-p', '--model', model, '--effort', CLAUDE_EFFORT,
     '--tools', '', '--strict-mcp-config', '--no-session-persistence',
     '--setting-sources', 'project',
     '--system-prompt', `${system}\n\n${SAFETY}\n\nReply with compact JSON only, in exactly the shape described.`,
     ...(schema ? ['--json-schema', JSON.stringify(apiSchema(schema))] : []),
   ];
-  const proc = takeCli(args);
+}
+
+function cliGenerate(system, user, { schema, maxTokens, signal, model }) {
+  const proc = takeCli(cliArgs(system, schema, model));
   holdCli(proc, true);
   return new Promise((resolve, reject) => {
     const abort = () => {
@@ -273,11 +278,12 @@ function cliGenerate(system, user, { schema, maxTokens, signal, model }) {
 
 // Start a ready process for a kind of call before the first request needs it (no model call)
 function warmCliFor(label, system, schema) {
+  if (runtime.warm) return runtime.warm(system, schema, modelFor(label));
   if (!(BACKEND === 'claude' || String(modelFor(label)).startsWith('claude-')) || CLAUDE_VIA !== 'cli') return;
-  fs.mkdirSync(CLI_DIR, { recursive: true });
-  const model = modelFor(label);
-  const args = ['-p', '--model', model, '--effort', CLAUDE_EFFORT, '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project',
-    '--system-prompt', `${system}\n\n${SAFETY}\n\nReply with compact JSON only, in exactly the shape described.`, ...(schema ? ['--json-schema', JSON.stringify(apiSchema(schema))] : [])];
+  warmCliNow(system, schema, modelFor(label));
+}
+function warmCliNow(system, schema, model) {
+  const args = cliArgs(system, schema, model);
   const key = args.join('\0');
   if (!warmCli.has(key)) warmCli.set(key, startCli(args));
 }
@@ -362,7 +368,7 @@ async function ask({ system, user, schema, steadySchema, verify = schema, images
     const entry = { label: attempt ? `${label} (retry)` : label, at: new Date().toISOString(), model };
     try {
       const r = viaClaude
-        ? await (CLAUDE_VIA === 'cli' ? cliGenerate : claudeGenerate)(system, retryUser, { schema: CLAUDE_VIA === 'cli' ? steadySchema ?? schema : schema, images: imgs, maxTokens, signal, model })
+        ? await (runtime.generate ?? (CLAUDE_VIA === 'cli' ? cliGenerate : claudeGenerate))(system, retryUser, { schema: runtime.generate || CLAUDE_VIA === 'cli' ? steadySchema ?? schema : schema, images: imgs, maxTokens, signal, model })
         : await generate(prompt, { schema, images: imgs, maxTokens, signal, model });
       entry.ms = Date.now() - t0;
       if (r.servedBy && r.servedBy !== model) entry.servedBy = r.servedBy;
@@ -434,4 +440,4 @@ async function embed(texts, { kind = 'document', signal } = {}) {
 }
 
 module.exports = {
-  configure, kindOf, warmCliFor, ask, warm, embed, untrusted, clean, check, log, modelFor, apiSchema, MODEL, PICK_MODEL, EMBED_MODEL, CLAUDE_MODEL, setLogger: (fn) => { onLog = fn; } };
+  configure, kindOf, warmCliFor, warmCliNow, cliGenerate, ask, warm, embed, untrusted, clean, check, log, modelFor, apiSchema, MODEL, PICK_MODEL, EMBED_MODEL, CLAUDE_MODEL, setLogger: (fn) => { onLog = fn; } };

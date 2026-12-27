@@ -12,7 +12,9 @@ async function brain(op, args) {
   if (!r?.ok) throw new Error(r?.error ?? 'Eudler is still starting');
   return r.r;
 }
-const isSetUp = () => settings.agreed && settings.apiKey;
+// The maker's own build asks Claude Code on this computer: no key, no bill (see background.js)
+const CLAUDE_CODE = chrome.runtime.getManifest().permissions.includes('nativeMessaging');
+const isSetUp = () => settings.agreed && (settings.apiKey || CLAUDE_CODE);
 
 async function refresh() {
   $('saveKey').disabled = !settings.agreed;
@@ -85,24 +87,55 @@ for (const id of ['dailyCap', 'backgroundCap']) $(id).addEventListener('change',
 });
 $('talkKey').addEventListener('change', (e) => save({ talkKey: e.target.value }));
 $('neverRead').addEventListener('change', (e) => save({ neverRead: e.target.value.split(/\s+/).map((x) => x.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/:].*$/, '').toLowerCase()).filter(Boolean) }));
-let sure = false;
-$('forget').addEventListener('click', async () => {
-  if (!sure) {
-    sure = true;
-    $('forget').textContent = 'Yes, delete everything';
-    return;
+// Reset: works even if the rest of Eudler is stuck. Settings and key first (so nothing starts again),
+// then what's running, then the files.
+const sure = (on) => {
+  $('reset').hidden = on;
+  $('resetSure').hidden = !on;
+  if (on) $('resetYes').focus();
+};
+$('resetAsk').addEventListener('click', () => sure(true));
+$('resetNo').addEventListener('click', () => sure(false));
+async function deleteFiles(models) {
+  const dir = await navigator.storage.getDirectory();
+  for await (const name of dir.keys()) {
+    if (name === 'models' && !models) continue;
+    // (a file can stay locked for a moment after what used it has stopped)
+    for (let tries = 0; ; tries++) {
+      try {
+        await dir.removeEntry(name, { recursive: true });
+        break;
+      } catch (e) {
+        if (tries === 20) throw e;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
   }
+}
+$('resetYes').addEventListener('click', async () => {
+  $('resetYes').disabled = $('resetNo').disabled = true;
+  $('resetStatus').textContent = 'Resetting…';
   try {
-    if (isSetUp()) await brain('forget');
     await chrome.storage.local.clear();
-    $('forgetStatus').textContent = 'Deleted. Eudler restarts now.';
-    setTimeout(() => chrome.runtime.reload(), 1200);
+    await brain('reset');
+    await deleteFiles($('resetModels').checked);
+    await chrome.storage.local.set({ justReset: true });
+    chrome.runtime.reload(); // background.js opens this page again
   } catch (e) {
-    $('forgetStatus').textContent = `That didn't work: ${e.message}`;
+    $('resetYes').disabled = $('resetNo').disabled = false;
+    $('resetStatus').textContent = `That didn't work: ${e.message}. Try once more.`;
   }
 });
 
 (async () => {
+  if (CLAUDE_CODE) {
+    $('keyPart').hidden = $('capRow').hidden = true;
+    $('claudeCode').hidden = false;
+  }
+  if ((await chrome.storage.local.get('justReset')).justReset) {
+    await chrome.storage.local.remove('justReset');
+    $('wasReset').hidden = false;
+  }
   settings = { ...DEFAULTS, ...(await chrome.storage.local.get('settings')).settings };
   $('agreed').checked = !!settings.agreed;
   for (const id of ['readAhead', 'voice', 'keepMic']) $(id).checked = settings[id];

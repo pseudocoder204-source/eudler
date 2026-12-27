@@ -8,11 +8,11 @@ let pool = null;
 
 export async function open(wasmUrl) {
   if (pool) return;
+  // Its other two storage kinds need files the extension doesn't have, and fill Chrome's Errors list
+  globalThis.sqlite3ApiConfig = { disable: { vfs: { opfs: true, 'opfs-wl': true } } };
   const sqlite3 = await init({ locateFile: () => wasmUrl });
   pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'eudler', initialCapacity: 8 });
 }
-// Everything stored, gone (the "delete my data" button). Close databases first.
-export const wipe = () => pool.wipeFiles();
 
 const bindable = (v) => {
   if (v === undefined) return null;

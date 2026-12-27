@@ -7,7 +7,8 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Eudler: type a request",
+    "default_title": "Eudler",
+    "default_popup": "menu.html",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png",

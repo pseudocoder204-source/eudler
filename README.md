@@ -50,6 +50,8 @@ npm run build
 
 Then open `chrome://extensions`, turn on Developer mode, press "Load unpacked" and choose the `build/eudler` folder. The setup page opens and asks for an [Anthropic API key](https://platform.claude.com).
 
+To type a request, click Eudler's button in the toolbar. The same menu has the settings and a full reset.
+
 Speech needs a 660 MB download and finding pages by meaning needs 137 MB, both once, from Hugging Face. You can skip speech and type instead.
 
 **Cost:** we estimate about $11 a month at 20 requests a day. Replies and forms cost extra. It stops at $1 a day unless you change that.

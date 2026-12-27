@@ -14,11 +14,15 @@ const outbox = []; // messages for the brain while it's connecting
 const pending = new Map(); // id -> { resolve, reject } for requests this script sent the brain
 let nextId = 1;
 
+// A build for the maker's own computer asks Claude Code there, through a small program Chrome starts,
+// and needs no key. Only that build has the permission for it.
+const CLAUDE_CODE = chrome.runtime.getManifest().permissions.includes('nativeMessaging');
+
 // ---------- settings: only for the extension's own pages (your key is in there) ----------
 chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const getSettings = async () => (await chrome.storage.local.get('settings')).settings ?? {};
 // Nothing starts, and nothing of yours is read, until you've agreed and given a key
-const isSetUp = (s) => !!(s.agreed && s.apiKey);
+const isSetUp = (s) => !!(s.agreed && (s.apiKey || CLAUDE_CODE));
 chrome.storage.onChanged.addListener(async (c) => {
   if (!c.settings) return;
   if (isSetUp(c.settings.newValue ?? {})) {
@@ -50,8 +54,7 @@ chrome.runtime.onConnect.addListener(async (p) => {
 });
 async function connect() {
   if (port || !isSetUp(await getSettings())) return;
-  await ensureOffscreen();
-  toOffscreen({ op: 'brain' }).catch((e) => console.warn('[eudler] brain', e));
+  await toOffscreen({ op: 'brain' }).catch((e) => console.warn(`[eudler] the brain didn't start: ${e.message}`));
 }
 const send = (msg) => {
   if (port) return port.postMessage(msg);
@@ -99,6 +102,14 @@ async function onHelperMessage(m) {
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(({ reason }) => (reason === 'install' ? openSetup() : connect()));
 connect();
+// After a reset the extension starts again: show the first page
+chrome.storage.local.get('justReset').then((r) => r.justReset && openSetup());
+// The first half of a reset (settings.js does the rest): stop everything that has files open
+async function stopAll() {
+  outbox.length = 0;
+  if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
+  offscreenReady = null;
+}
 
 // Your history since a moment, oldest first, each visit with the page it came from; and bookmarks
 const DAY_MS = 86400e3;
@@ -225,7 +236,35 @@ async function tabState(tabId) {
   return { url: t.url ?? t.pendingUrl ?? '', title: t.title ?? '', loading: t.status === 'loading' };
 }
 
+// Claude Code on this computer (CLAUDE_CODE builds): one connection, answers matched by number
+let claudeCode = null;
+const asked = new Map();
+function askClaudeCode(m) {
+  if (!CLAUDE_CODE) throw new Error('not in this build');
+  if (!claudeCode) {
+    const p = (claudeCode = chrome.runtime.connectNative('com.eudler.claude_code'));
+    p.onMessage.addListener(({ reply, result, error }) => {
+      const q = asked.get(reply);
+      asked.delete(reply);
+      error ? q?.reject(new Error(error)) : q?.resolve(result);
+    });
+    p.onDisconnect.addListener(() => {
+      const why = chrome.runtime.lastError?.message ?? 'it stopped';
+      claudeCode = null;
+      for (const q of asked.values()) q.reject(new Error(`Claude Code didn't answer: ${why}`));
+      asked.clear();
+    });
+  }
+  return new Promise((resolve, reject) => {
+    asked.set(m.id, { resolve, reject });
+    claudeCode.postMessage(m);
+  });
+}
+
 const OPS = {
+  claude: askClaudeCode,
+  'claude.warm': askClaudeCode,
+
   // A fresh page for reading. The helper releases it with page.close.
   'page.open': async () => {
     const pageId = `p${pageSeq++}`;
@@ -568,6 +607,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   // The settings page (one of our own, never a web page's script)
   if (m.board === 'settings') {
     if (!sender.url?.startsWith(chrome.runtime.getURL('settings.html'))) return false;
+    if (m.op === 'reset') {
+      stopAll().then(() => reply({ ok: true }), (e) => reply({ ok: false, error: e.message }));
+      return true;
+    }
     ask(m.op, m.args).then((r) => reply({ ok: true, r }), (e) => reply({ ok: false, error: e.message }));
     return true;
   }
@@ -579,5 +622,3 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   }
   return false;
 });
-
-chrome.action.onClicked.addListener((tab) => tab?.id != null && chrome.tabs.sendMessage(tab.id, { board: 'ui', show: 'input' }, { frameId: 0 }).catch(() => {}));
