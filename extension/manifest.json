@@ -1,0 +1,82 @@
+{
+  "manifest_version": 3,
+  "name": "Eudler",
+  "version": "0.1.0",
+  "description": "Hold a key and say what you need. Eudler finds the right page and opens it. Uses your own Anthropic API key.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Eudler: type a request",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "history",
+    "storage",
+    "scripting",
+    "declarativeNetRequestWithHostAccess",
+    "offscreen",
+    "debugger",
+    "webNavigation",
+    "bookmarks",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "peek.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "hidden-shim.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start",
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "page-scripts.js",
+        "content.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start",
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "minimum_chrome_version": "120",
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; frame-src http: https:; connect-src 'self' https://api.anthropic.com https://huggingface.co https://*.huggingface.co https://*.hf.co"
+  },
+  "options_page": "settings.html",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "eudler",
+  "version": "0.1.0",
+  "description": "Say what you need and the right page opens: a Chrome extension",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node tools/package-extension.js --out=../build/eudler",
+    "build:dev": "node tools/build-brain.js --dev"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "chrono-node": "2.10.3"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "esbuild": "0.28.2",
+    "onnxruntime-web": "1.24.1",
+    "parakeet.js": "1.4.4"
+  }
+}

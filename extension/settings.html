@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Eudler</title>
+<meta name="viewport" content="width=device-width">
+<style>
+:root{color-scheme:dark}
+body{background:#000;color:#eee;font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:56px 24px 96px}
+h1{font-size:30px;font-weight:600;margin:0 0 6px;letter-spacing:-.02em}h2{font-size:17px;font-weight:600;margin:0 0 6px}
+p{margin:0 0 12px;color:#bbb}a{color:#fff}
+section{border-top:1px solid #2a2a2a;padding:24px 0}
+button,.btn{background:#fff;color:#000;border:0;border-radius:20px;padding:9px 20px;font:inherit;font-weight:500;cursor:pointer}
+button:disabled{background:#333;color:#888;cursor:default}button.quiet{background:none;color:#ddd;border:1px solid #444}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}
+input[type=text],input[type=password],input[type=number],select,textarea{background:#111;color:#fff;border:1px solid #444;border-radius:10px;padding:9px 12px;font:inherit;box-sizing:border-box}
+input[type=password],textarea{width:100%;margin-bottom:12px}input[type=number]{width:96px}
+label.row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:9px 0}
+label.check{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px}input[type=checkbox]{width:18px;height:18px;margin-top:3px;accent-color:#fff;flex:none}
+small{color:#999;display:block;font-size:14px}.status{color:#bbb;font-size:14px;margin-top:10px;min-height:21px}
+ul{color:#bbb;padding-left:20px;margin:0 0 12px}progress{width:100%;height:6px;accent-color:#fff}
+</style></head>
+<body>
+<h1>Eudler</h1>
+<p>Hold a key, say what you need, and it opens the right page.</p>
+
+<section><h2>1. What Eudler reads, and where it goes</h2>
+<ul>
+<li><b>Stays on this computer:</b> your browsing history, bookmarks, what Eudler remembers, your key, and your voice.</li>
+<li><b>Goes to Anthropic, with your own key:</b> your requests, titles and links from your history that might match them, and the text of pages Eudler reads, including email and documents.</li>
+<li><b>Goes to nobody else.</b> There is no Eudler server.</li>
+</ul>
+<p>To answer quickly, Eudler reads pages you use often in the background. You can turn that off below.</p>
+<label class="check"><input type="checkbox" id="agreed"><span>I agree to Eudler reading my history, bookmarks and pages in this way.</span></label></section>
+
+<section><h2>2. Your Anthropic API key</h2>
+<p>You pay Anthropic directly for what you use. Make a key at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a> and set a monthly limit there too.</p>
+<p>Make a new key just for Eudler, in its own workspace with a low limit. You can delete that key at any time without affecting anything else. Eudler keeps it on this computer, where websites can't read it, and sends it only to Anthropic. Like other saved browser data, a virus on this computer could read it.</p>
+<input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Anthropic API key">
+<button id="saveKey">Check and save</button><div class="status" id="keyStatus" role="status"></div></section>
+
+<section><h2>3. Lookup by meaning</h2>
+<p>Finds things when your words don't match their titles. A 137 MB download from Hugging Face, once; it runs on this computer.</p>
+<button id="getMeaning">Download</button><div class="status" id="meaningStatus" role="status"></div></section>
+
+<section><h2>4. Your voice</h2>
+<p>A 660 MB speech model, downloaded once, so your voice never leaves this computer. You can skip this and type instead: click Eudler's button in the toolbar.</p>
+<button id="getEars">Download the speech model</button> <button id="mic" class="quiet">Allow the microphone</button>
+<div class="status" id="earsStatus" role="status"></div><div class="status" id="micStatus" role="status"></div></section>
+
+<section><h2>Settings</h2>
+<label class="row"><span>Key to hold while talking</span><select id="talkKey"><option value="AltRight">Right Alt / Right Option</option><option value="ControlRight">Right Ctrl</option><option value="ShiftRight">Right Shift</option><option value="F8">F8</option></select></label>
+<label class="row"><span>Read ahead in the background<small>Faster and better answers. Applies after Chrome restarts.</small></span><input type="checkbox" id="readAhead"></label>
+<label class="row"><span>Speak replies when I ask by voice</span><input type="checkbox" id="voice"></label>
+<label class="row"><span>Keep the microphone ready<small>Never cuts off your first word. Chrome shows it as in use all the time.</small></span><input type="checkbox" id="keepMic"></label>
+<label class="row"><span>Most to spend in a day<small id="spent"></small></span><span>$ <input type="number" id="dailyCap" min="0.05" step="0.05"></span></label>
+<label class="row"><span>Of that, for reading ahead</span><span>$ <input type="number" id="backgroundCap" min="0" step="0.05"></span></label>
+<label for="neverRead">Sites Eudler must never open to read, one per line</label>
+<textarea id="neverRead" rows="3" placeholder="mybank.com"></textarea></section>
+
+<section><h2>Delete everything</h2><p>Removes what Eudler remembers, your key and your settings from this computer. The downloaded models stay.</p>
+<button id="forget" class="quiet">Delete my data</button><div class="status" id="forgetStatus" role="status"></div></section>
+<script src="settings.js"></script></body></html>
