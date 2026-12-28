@@ -12,7 +12,8 @@ globalThis.process ??= { env: {} };
 Object.assign(process.env, {
   BOARD_BACKEND: 'claude',
   BOARD_CLAUDE_VIA: 'api',
-  BOARD_CLAUDE_MODEL: MODELS.default,
+  // The maker's own build picks with Opus, as the older version did (the user's choice, 2026-12-27)
+  BOARD_CLAUDE_MODEL: __CLAUDE_CODE__ ? 'claude-opus-5-5' : MODELS.default,
   BOARD_ROUTE_meaning: MODELS.meaning,
   BOARD_ROUTE_act: MODELS.act,
   BOARD_MEANING_BATCH: '12',

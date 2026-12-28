@@ -8,7 +8,7 @@
 //      a reading that asks for a group ("the ones still due") always means choices: everything still to do
 //   5. the person asked to open one thing (a list or a question is answered with choices)
 //   and after opening, confirmOpened() must agree the page is that thing, or it falls back to choices.
-// Show 2–4 faint options when something is strong or possible but the rule isn't met.
+// Show 2–4 faint options when something is strong or possible but the rule isn't met (only one: onlyOne).
 // Keep looking (or report) when nothing is.
 
 const MAX_OPTIONS = 4;
@@ -87,4 +87,9 @@ function confirmOpened(candidate, obs) {
   return { ok: false, why: `"${obs.page.title}" isn't "${candidate.title}"` };
 }
 
-module.exports = { decide, confirmOpened, MAX_OPTIONS };
+// One thing left to offer, when they asked to open something: a list of one is no choice, so it's opened
+// (the user's rule, 2026-12-27). Asked once looking is over, never to stop looking sooner. A list, a
+// question, and "the ones still due" (even when only one is) are still shown.
+const onlyOne = (frame, judgement, options) => (frame.action === 'open' && !judgement?.todo && options.length === 1 ? options[0] : null);
+
+module.exports = { onlyOne, decide, confirmOpened, MAX_OPTIONS };

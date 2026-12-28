@@ -20,7 +20,7 @@ const { interpret: understandPage, useStore: storeMeaning } = require('./meaning
 const { pick: pickFrom, prepare: preparePick } = require('./pick');
 const { run: runInPage } = require('../browser/perception');
 const { judge, timeTest, timeEvidence } = require('./judge');
-const { decide, confirmOpened } = require('./decide');
+const { decide, onlyOne, confirmOpened } = require('./decide');
 const { Planner, leadsOf, insideLinks } = require('./planner');
 const { Tasks } = require('./task-state');
 const { ask, untrusted, modelFor } = require('./brain');
@@ -159,13 +159,16 @@ class Finder {
         const cands = got.picks.map(candidateOf);
         // Read ahead a while ago: what's shown is checked live before it counts
         const stale = got.picks.some((e) => e.kind === 'thing' && !e.fresh);
-        if (got.sure && openable(cands[0])) {
-          const c = cands[0];
+        // Sure of it, or it's the only thing to offer: opened, not asked about (a list of one is no
+        // choice). Not for "the ones still due", nor beside an answer.
+        const able = cands.filter(openable);
+        const c = got.sure && openable(cands[0]) ? cands[0] : able.length === 1 && !got.todo && !got.answer && !got.doubt ? able[0] : null;
+        if (c) {
           task.step({ kind: 'index', url: openOf(c).url, progress: true });
           this.opening = { c, task, lane: 'index', request };
           return this.#done({ lane: 'index', outcome: 'open', provisional: true, replaces: !!got.correction, say: `Here's ${clip(c.title, 70)}.`, open: openOf(c), checked: [] }, t0, times);
         }
-        const options = cands.filter(openable).map((c) => ({ ...optionOf(c), provisional: stale }));
+        const options = able.map((x) => ({ ...optionOf(x), provisional: stale }));
         if (options.length) {
           task.finish('choices', { options });
           this.shown = { task, request, options };
@@ -262,20 +265,21 @@ class Finder {
       }
       const timely = !!frame.time?.said;
       if (decision.outcome !== 'none') {
-        const live = this.#refreshStored(places.slice(), { frame, known, signal, timely, update }); // only the ones judged
-        if (decision.outcome === 'open' && !timely && openable(decision.pick)) {
-          const pick = decision.pick;
+        const live = () => this.#refreshStored(places.slice(), { frame, known, signal, timely, update }); // only the ones judged
+        const opts = (decision.outcome === 'open' ? [decision.pick, ...decision.options.filter((o) => o !== decision.pick)] : decision.options).filter(openable);
+        const pick = timely ? null : decision.outcome === 'open' && openable(decision.pick) ? decision.pick : onlyOne(frame, judgement, opts);
+        if (pick) {
           const fallback = [pick, ...decision.options.filter((o) => o !== pick)].filter(openable).map((o) => optionOf(o));
           this.opening = { c: pick, task, lane: 'stored', request, fallback, resolved, frame };
-          this.background = live;
+          this.background = live();
           return this.#done({ lane: 'stored', outcome: 'open', provisional: true, say: `Here's ${clip(pick.title, 70)}.`, open: openOf(pick), checked: [] }, t0, times);
         }
-        const opts = (decision.outcome === 'open' ? [decision.pick, ...decision.options.filter((o) => o !== decision.pick)] : decision.options).filter(openable);
-        if (opts.length) {
+        // Only one, on a request about time: what's stored can't settle it, so it's looked up live below
+        if (opts.length && !onlyOne(frame, judgement, opts)) {
           const options = opts.map((o) => ({ ...optionOf(o), provisional: timely }));
           task.finish('choices', { options });
           this.shown = { task, request, options, resolved, frame };
-          this.background = live;
+          this.background = live();
           const say = frame.action !== 'open'
             ? `${options.length === 1 ? 'One thing fits' : `${options.length} things fit`}: ${options.slice(0, 4).map((o) => `${o.title}${o.date ? ` (${o.date})` : ''}`).join('; ')}.${timely ? ' Checking it\'s still current…' : ''}`
             : `I found ${options.length} that could be it. Pick one.`;
@@ -453,8 +457,9 @@ class Finder {
     // Open: the card appears at once, marked "checking…"; checkOpened() checks the card's own page and,
     // if it isn't that thing, the other options take its place. (Opening by itself confirms no fact:
     // only your pick does.)
-    if (decision?.outcome === 'open' && openable(decision.pick)) {
-      const pick = decision.pick;
+    const pick = decision?.outcome === 'open' && openable(decision.pick) ? decision.pick
+      : decision?.outcome === 'choices' ? onlyOne(frame, judgement, decision.options.filter(openable)) : null;
+    if (pick) {
       const fallback = [pick, ...decision.options.filter((o) => o !== pick)].filter(openable).map((o) => optionOf(o));
       this.opening = { c: pick, task, lane: 'live', request, fallback, resolved, frame };
       return this.#done({ lane: 'live', outcome: 'open', provisional: true, say: `Here's ${clip(pick.title, 70)}. ${pick.reason ?? ''}`.trim(), open: openOf(pick), checked }, t0, times);
@@ -601,14 +606,16 @@ class Finder {
   // The check after opening (rule 5), on the card's own page (wc: its webContents), or in a worker
   // when there is no card (tests). Returns { ok, url, title } or, when it isn't that thing:
   //   fast lane: { ok: false, retry: true } (ask again without the fast lane)
-  //   otherwise: { ok: false, outcome: 'choices', options, say } (the other options take its place)
-  async checkOpened(wc = null, { signal } = {}) {
+  //   otherwise: { ok: false, outcome: 'choices', options, say } (the other options take its place), or
+  //   { ok: false, outcome: 'none', keep: true, say } when there are no others: its page stays open
+  // rowOpened: the thing's row was already clicked on this page (the list it was in may be gone)
+  async checkOpened(wc = null, { signal, rowOpened = false } = {}) {
     const o = this.opening;
     this.opening = null;
     if (!o) return { ok: false, why: 'nothing was opened' };
     let r;
     try {
-      r = wc ? await this.#checkOn(wc, o) : await this.#openChecked(o.c, { fact: o.fact, signal });
+      r = wc ? await this.#checkOn(wc, o, { rowOpened }) : await this.#openChecked(o.c, { fact: o.fact, signal });
       // Not it on this link: the same place on its other links (another signed-in account), in the
       // same card; the one that works is remembered
       for (const alt of o.c.alts ?? []) {
@@ -633,13 +640,19 @@ class Finder {
     // Opened at once on what was known: look again, live
     if (o.lane === 'fast' || o.lane === 'index') return { ok: false, why: r.why, retry: true };
     const options = o.fallback ?? [];
+    // Nothing else to offer: the page stays open, and it says so (asking "is it this one?" about the
+    // very thing just opened is no choice, and closing it leaves nothing to look at)
+    if (options.length === 1) {
+      o.task.finish('none', { why: r.why });
+      return { ok: false, why: r.why, outcome: 'none', keep: true, say: r.url ? "This is the closest I found, but I couldn't check it's the right one." : `I found "${clip(o.c.title, 60)}", but I couldn't open it from here.` };
+    }
     if (!options.length) {
       o.task.finish('none', { why: r.why });
       return { ok: false, why: r.why, outcome: 'none', say: `That wasn't it, and I have nothing else that fits.` };
     }
     o.task.finish('choices', { options });
     this.shown = { task: o.task, request: o.request, options, resolved: o.resolved, frame: o.frame };
-    return { ok: false, why: r.why, outcome: 'choices', options, say: `That wasn't quite it. ${options.length === 1 ? 'Is it this one?' : 'Pick one of these.'}` };
+    return { ok: false, why: r.why, outcome: 'choices', options, say: `That wasn't quite it. Pick one of these.` };
   }
 
   // The index lane's lookup and pick (null when the index can't answer)
@@ -670,11 +683,11 @@ class Finder {
   }
 
   // Check a page already open in a card: wait for it to load, read it, and compare
-  async #checkOn(wc, o) {
+  async #checkOn(wc, o, { rowOpened = false } = {}) {
     await settle(wc, { quietMs: 400, timeoutMs: 10000 });
     const ctl = new Controller(wc);
     const item = rowOf(o.c);
-    if (item) {
+    if (item && !rowOpened) {
       const r = await this.openItem(wc, item);
       if (!r.ok) return r;
     }
@@ -682,7 +695,7 @@ class Finder {
     // A row opened in place (the page keeps its title): its title shown on the page is the check
     if (item && !o.fact) {
       const ok = confirmOpened(o.c, obs);
-      if (ok.ok || shows(obs.text ?? '', o.c.title)) return { ok: true, url: obs.page.url, title: obs.page.title };
+      if (ok.ok || showsRow(obs.text ?? '', o.c.title)) return { ok: true, url: obs.page.url, title: obs.page.title };
       return { ...ok, url: obs.page.url, title: obs.page.title };
     }
     if (o.fact) {
@@ -881,6 +894,18 @@ function candidateOf(e) {
 }
 
 // The row to click for a thing with no link of its own (null when it has a link)
+// Is the thing a row named shown on the page it opened? A row's title can be its sender and subject
+// ("Sam Chen · Saturday plan"), or its first line, cut short or running on into a quote that the open
+// message folds away: each part shown, or enough of its words in a row, will do
+const RUN = 6;
+function showsRow(text, title) {
+  if (shows(text, title)) return true;
+  const parts = String(title ?? '').split(' · ').filter((p) => normTerm(p));
+  if (parts.length > 1 && parts.every((p) => shows(text, p))) return true;
+  const words = normTerm(title).split(' ').filter(Boolean);
+  for (let i = 0; i + RUN <= words.length; i++) if (shows(text, words.slice(i, i + RUN).join(' '))) return true;
+  return false;
+}
 const rowOf = (c) => (c.href ? null : c.item ?? (c.from?.itemId ? { id: c.from.itemId, title: c.title || '' } : null));
 // The board can open a thing by its link, or by clicking its row on the page it was found on
 const openable = (c) => !!(c?.href || (c?.from?.url && c?.from?.itemId));
@@ -926,4 +951,4 @@ function optionOf(c) {
   };
 }
 
-module.exports = { Finder, optionOf, isSignIn, normTerm };
+module.exports = { Finder, showsRow, optionOf, isSignIn, normTerm };

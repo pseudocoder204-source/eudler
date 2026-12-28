@@ -306,15 +306,18 @@ function startBrain(platform) {
     if (!switched) groupOpened(tabId, r.open);
     const page = await pageForTab(tabId);
     try {
+      let rowOpened = false;
       if (r.open.item) {
         const o = await finder.openItem(page, r.open.item);
+        rowOpened = o.ok;
         log(`[open] row "${r.open.item.title}": ${o.ok ? 'opened' : o.why} → ${page.getURL()}`);
       }
       if (!r.provisional) return { ...r, tabId };
       // Checked on the tab itself; the orb there shows the outcome
       (async () => {
-        const c = await finder.checkOpened(page, { signal }).catch((err) => ({ ok: false, why: err.message }));
+        const c = await finder.checkOpened(page, { signal, rowOpened }).catch((err) => ({ ok: false, why: err.message }));
         if (c.ok) return ui(tabId, { caption: `✓ ${r.open.title}`, hide: true });
+        if (c.keep) return ui(tabId, { result: c }); // the only thing that fit: left open
         if (!switched) await bridge.call('tab.close', { tabId }).catch(() => {});
         const back = (await activeTab())?.tabId ?? tabId;
         if (c.retry) {

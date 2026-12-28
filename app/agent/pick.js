@@ -141,7 +141,8 @@ async function kindOf(request, { previous, looking, signal, model }) {
 const TABS_SYSTEM = `Someone gave an instruction about their browser's tab groups. tabs = what to do ("rename group", "close group" or "ungroup"); tabsName = the group's new name when renaming, else the name of the group they mean ("" for the one they're on).`;
 
 // list: entries from Index.lookup; previous: the request before, if moments ago.
-// Returns { picks: [entry], sure, todo?, correction? }
+// Returns { picks: [entry], sure, todo?, correction?, doubt? } (doubt: a local model's lone pick that failed
+// its checks: shown, never opened by itself)
 async function pick(request, list, { now = new Date(), signal, model = PICK_MODEL, previous = null, looking = null } = {}) {
   if (!list.length) return { picks: [], sure: false };
   const marks = ranks(list, now);
@@ -205,7 +206,7 @@ async function pick(request, list, { now = new Date(), signal, model = PICK_MODE
   // A local model's sure pick is checked once more before it opens by itself (2026-12-24: the 9B
   // opened "ESL Homework Club" for "my spanish homework" and the Drive folder for "open Geometry")
   if (local && sure && !act) sure = await stillSure(request, list[list.indexOf(picks[0])], list, { now, marks, signal, model });
-  return { picks, sure, correction, act, answer };
+  return { picks, sure, correction, act, answer, doubt: local && !sure };
 }
 
 // The check: a blind second vote. The same entries, lettered afresh in another order and with no
