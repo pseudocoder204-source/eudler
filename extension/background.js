@@ -239,11 +239,12 @@ async function tabState(tabId) {
 // Claude Code on this computer (CLAUDE_CODE builds): one connection, answers matched by number
 let claudeCode = null;
 const asked = new Map();
-function askClaudeCode(m) {
+function askClaudeCode(m, onPart) {
   if (!CLAUDE_CODE) throw new Error('not in this build');
   if (!claudeCode) {
     const p = (claudeCode = chrome.runtime.connectNative('com.eudler.claude_code'));
-    p.onMessage.addListener(({ reply, result, error }) => {
+    p.onMessage.addListener(({ part, reply, result, error, ...rest }) => {
+      if (part) return asked.get(part)?.onPart?.(rest);
       const q = asked.get(reply);
       asked.delete(reply);
       error ? q?.reject(new Error(error)) : q?.resolve(result);
@@ -256,9 +257,31 @@ function askClaudeCode(m) {
     });
   }
   return new Promise((resolve, reject) => {
-    asked.set(m.id, { resolve, reject });
+    asked.set(m.id, { resolve, reject, onPart });
     claudeCode.postMessage(m);
   });
+}
+
+// ---------- the voice: the browser's own, or in a CLAUDE_CODE build the one on this computer ----------
+let saying = 0; // the latest thing to say; whatever is older is dropped
+async function sayAloud(text) {
+  if (talking) return { ok: true }; // not while you hold the talk key: the panel shows it
+  const mine = ++saying;
+  if (CLAUDE_CODE) {
+    let first = true;
+    const r = await askClaudeCode({ id: `voice${mine}`, op: 'voice', text }, ({ audio, rate }) => {
+      if (mine !== saying) return;
+      toOffscreen({ op: 'play', audio, rate, first }).catch((e) => console.warn(`[eudler] voice: ${e.message}`));
+      first = false;
+    }).catch(() => null);
+    if (r?.ok || !first || mine !== saying) return { ok: true };
+  }
+  return toOffscreen({ op: 'say', text });
+}
+async function hush() {
+  saying++;
+  claudeCode?.postMessage({ op: 'voice.stop' });
+  return offscreenReady ? toOffscreen({ op: 'hush' }) : { ok: true };
 }
 
 const OPS = {
@@ -394,8 +417,8 @@ const OPS = {
   },
   'history.read': ({ since }) => readHistory(since),
   chime: async () => toOffscreen({ op: 'chime' }),
-  say: async ({ text }) => toOffscreen({ op: 'say', text }),
-  hush: async () => (offscreenReady ? toOffscreen({ op: 'hush' }) : { ok: true }),
+  say: ({ text }) => sayAloud(text),
+  hush,
   // Tab groups by voice. name: the new name (rename), or which group (close; "" = the tab's own)
   'tab.groupCommand': async ({ tabId, what, name }) => {
     const tab = tabId != null ? await chrome.tabs.get(tabId) : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
@@ -510,6 +533,9 @@ let talking = null; // the start's promise, so an end waits for it
 let micAsked = 0;
 function talk(phase, tabId) {
   if (phase === 'start') {
+    // The key itself stops the voice, before anything is heard: a tap is enough to quiet it
+    hush().catch(() => {});
+    if (CLAUDE_CODE) getSettings().then((s) => s.voice !== false && askClaudeCode({ id: 'voiceWarm', op: 'voice.warm' })).catch(() => {}); // ready by the answer
     talking = toOffscreen({ op: 'micStart' }).catch((e) => ({ ok: false, error: e.message }));
     talking.then((r) => {
       if (r.ok) return;

@@ -212,6 +212,14 @@ async function encode(chunks) {
   return { audio: btoa(bin), samples: n };
 }
 
+// ---------- the voice ----------
+let sound = null; // { ctx, until: when what's queued ends }
+function quiet() {
+  speechSynthesis.cancel();
+  sound?.ctx.close().catch(() => {});
+  sound = null;
+}
+
 Object.assign(OPS, {
   micInit: () => micInit(),
   micStart: async () => {
@@ -239,14 +247,32 @@ Object.assign(OPS, {
     startBrain();
     return { ok: true };
   },
-  // Eudler's voice: the computer's own. A new reply, or a new request (hush), stops the last.
+  // Eudler's voice: the computer's own. A new reply, or the talk key (hush), stops the last.
   say: ({ text }) => {
-    speechSynthesis.cancel();
+    quiet();
     speechSynthesis.speak(new SpeechSynthesisUtterance(text));
     return { ok: true };
   },
+  // Or sound made elsewhere (see background.js), in parts: each starts where the last one ends
+  play: ({ audio, rate, first }) => {
+    if (first) quiet();
+    // (at the sound's own rate: a buffer at another rate than its context is stretched by straight lines
+    // between samples, which put a harsh false treble 25 dB above what it should be)
+    sound ??= { ctx: new AudioContext({ sampleRate: rate }), until: 0 };
+    const { ctx } = sound;
+    const pcm = new Int16Array(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)).buffer);
+    const buf = ctx.createBuffer(1, pcm.length, rate);
+    buf.copyToChannel(Float32Array.from(pcm, (x) => x / 32768), 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    const at = Math.max(ctx.currentTime, sound.until);
+    src.start(at);
+    sound.until = at + buf.duration;
+    return { ok: true };
+  },
   hush: () => {
-    speechSynthesis.cancel();
+    quiet();
     return { ok: true };
   },
   // A soft two-note chime, for an urgent suggestion only
